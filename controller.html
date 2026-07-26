@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WSS Remote Controller Panel</title>
+    <style>
+        body { background: #111; color: #fff; font-family: system-ui; text-align: center; margin: 0; padding: 20px; }
+        #canvas-wrapper { display: inline-block; position: relative; border: 3px solid #444; background: #000; cursor: crosshair; }
+        #display-frame { max-width: 100%; max-height: 80vh; display: block; user-select: none; -webkit-user-drag: none; }
+        .controls { margin-bottom: 15px; }
+        input { padding: 8px; border-radius: 4px; border: 1px solid #444; background: #222; color: #fff; text-align: center; }
+        button { padding: 8px 15px; border-radius: 4px; border: none; background: #007bff; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h2>Chrome Engine Remote Portal</h2>
+    <div class="controls">
+        <input type="text" id="pairing-code" placeholder="Enter 2-Digit Code" maxlength="2">
+        <button onclick="connectToClient()">Establish Connection</button>
+    </div>
+
+    <div id="canvas-wrapper">
+        <img id="display-frame" src="" alt="Waiting for stream initialization...">
+    </div>
+
+    <script>
+        let ws = null;
+        const SERVER_HOST = "localhost"; // Target server IP 
+        const SERVER_PORT = "8080";
+
+        function connectToClient() {
+            const code = document.getElementById('pairing-code').value.trim();
+            if(code.length !== 2) return alert("Please enter a valid 2-digit code.");
+
+            // Open the persistent data pipe directly from Chrome
+            ws = new WebSocket(`ws://${SERVER_HOST}:${SERVER_PORT}/ws/browser?code=${code}`);
+            
+            // Handle incoming binary image data streams
+            ws.onmessage = function(event) {
+                if (event.data instanceof Blob) {
+                    const imgElement = document.getElementById('display-frame');
+                    // Create an object URL directly from the raw incoming image bytes
+                    imgElement.src = URL.createObjectURL(event.data);
+                }
+            };
+
+            setupInputTracking();
+            alert("Secure Web Socket Stream initialized successfully.");
+        }
+
+        function setupInputTracking() {
+            const wrapper = document.getElementById('canvas-wrapper');
+
+            // Track mouse movements over the screen stream layout canvas
+            wrapper.addEventListener('mousemove', (e) => {
+                if(!ws || ws.readyState !== WebSocket.OPEN) return;
+                const rect = wrapper.getBoundingClientRect();
+                
+                // Calculate decimal relative coordinates (0.0 to 1.0)
+                const relativeX = (e.clientX - rect.left) / rect.width;
+                const relativeY = (e.clientY - rect.top) / rect.height;
+
+                ws.send(JSON.stringify({ action: "mousemove", x: relativeX, y: relativeY }));
+            });
+
+            // Track user click instances
+            wrapper.addEventListener('click', () => {
+                if(!ws || ws.readyState !== WebSocket.OPEN) return;
+                ws.send(JSON.stringify({ action: "click" }));
+            });
+
+            // Track universal keyboard inputs natively inside Chrome tab
+            window.addEventListener('keydown', (e) => {
+                if(!ws || ws.readyState !== WebSocket.OPEN) return;
+                // Exclude typing values if user is adjusting the configuration text input field
+                if(document.activeElement.tagName === 'INPUT') return; 
+                
+                ws.send(JSON.stringify({ action: "keypress", key: e.key }));
+            });
+        }
+    </script>
+</body>
+</html>
